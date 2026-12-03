@@ -108,7 +108,7 @@ colours, written exactly like this (lower case, 6 digits):
 | Neutral face | `#ffffff` with `fill-opacity` 0.05–0.2 | text at that opacity over the panel | — | The sides of a solid |
 | Active face | `#4a9eff` with `fill-opacity` 0.15–0.4 | accent at that opacity over the panel | — | Planes, the face being extruded |
 | Grip gap | transparent (mask cut-out) | the panel behind it, `#3c4451` | the panel | Around every grip |
-| Shade | `#000` with an opacity 0.35–0.65 | black at that opacity | the same | Contour of a solid body, notches, keyholes, pupils, the dark side |
+| Shade | `#000` with an opacity 0.35–0.65 | black at that opacity | the same | Contour of a solid body, notches, the dark side |
 | Gleam | `#fff` with an opacity 0.8 | white at that opacity | the same | One or two highlight pixels on a solid body |
 
 The Studio Dark column is what `SemanticColors::from_theme` gives for the
@@ -133,15 +133,19 @@ write them as the 3-digit `#fff` and `#000`, which are not recoloured.
 - **Solid objects.** An object the tool is named after (a ruler, a bulb, a
   padlock, an eye) is drawn solid: its body filled in its role colour, a
   1 px shade contour (`#000`, `stroke-opacity` 0.55) on the body's inner
-  edge, and a gleam of one or two pixels at the top left. Metal parts (a
-  padlock's shackle, a bulb's base) are the geometry colour with
-  `fill-opacity` 0.6. Things that are white (the white of an eye, a measured
-  area) are the gleam white `#fff` at 0.6–0.75 inside the shade contour.
+  edge, and a small gleam at the top left. Metal parts (a padlock's
+  shackle, a bulb's base) are the geometry colour with `fill-opacity`
+  0.6–0.75. Things that are white (the white of an eye, a measured area)
+  are the gleam white `#fff` at 0.75–0.85 inside the shade contour. A
+  curved body is centred so its sides land on whole pixels at the art size.
   Shade and gleam are fixed black and white, so the light falls the same
   way in every theme. Lines that stand for geometry (a measured circle, an
   angle's legs) stay 1 px strokes. An icon that is also drawn tinted in one
-  colour (the eyes, through `themed`) keeps its parts apart by opacity and
-  holes, not by colour: the pupil is a hole (`fill-rule="evenodd"`).
+  colour (the eyes and the layer states, through `themed` and
+  `themed_disabled`) keeps its parts apart by holes, not by colour: a tint
+  keeps only coverage, so dark paint on a body disappears. The keyhole and
+  the pupil are holes, and a clear ring parts the iris from the white
+  (`fill-rule="evenodd"`).
 - **Measuring tools** carry a solid ruler along the bottom (rows 12–15 at
   16 px), so they never look like the dimension that draws the same thing.
 - **One projection.** 2D tools are drawn flat; 3D tools use one isometric
