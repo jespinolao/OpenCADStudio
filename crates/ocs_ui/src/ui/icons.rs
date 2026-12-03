@@ -1807,6 +1807,44 @@ mod tests {
         }
     }
 
+    /// A solid body keeps its shade contour on its edge at 125 % and 150 %:
+    /// the outermost opaque pixel of a row through the body is the dark
+    /// contour, never the bare body colour beside it.
+    #[test]
+    fn contours_stay_on_the_body_edge_when_fitted() {
+        for (rel, art_row) in [
+            ("layers/state_on.svg", 5.5),
+            ("layers/state_off.svg", 5.5),
+            ("layers/state_thaw.svg", 5.5),
+            ("layers/state_lock.svg", 12.0),
+            ("layers/state_unlock.svg", 12.0),
+            ("measure-radius.svg", 13.5),
+        ] {
+            let bytes = std::fs::read(icons_dir().join(rel)).unwrap();
+            for (n, cap) in [(20_u32, 1_u32), (24, 2)] {
+                let fitted = grid_svg(&bytes, Some((n, cap))).unwrap();
+                let tree =
+                    resvg::usvg::Tree::from_data(&fitted, &resvg::usvg::Options::default()).unwrap();
+                let mut pixmap = resvg::tiny_skia::Pixmap::new(n, n).unwrap();
+                resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+                let y = (art_row * f64::from(n) / 16.0) as u32;
+                let row: Vec<(u8, u32)> = (0..n)
+                    .map(|x| {
+                        let p = pixmap.pixel(x, y).unwrap().demultiply();
+                        (p.alpha(), u32::from(p.red()) + u32::from(p.green()) + u32::from(p.blue()))
+                    })
+                    .collect();
+                let brightest = row.iter().filter(|p| p.0 > 200).map(|p| p.1).max().unwrap();
+                let first = row.iter().find(|p| p.0 > 200).unwrap().1;
+                let last = row.iter().rev().find(|p| p.0 > 200).unwrap().1;
+                assert!(
+                    first * 4 < brightest * 3 && last * 4 < brightest * 3,
+                    "{rel} at {n} px, row {y}: body outside its contour ({first}, {last} of {brightest})"
+                );
+            }
+        }
+    }
+
     fn contains(source: &[u8], needle: &[u8]) -> bool {
         source.windows(needle.len()).any(|window| window == needle)
     }
