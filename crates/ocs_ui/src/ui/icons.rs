@@ -1737,6 +1737,65 @@ mod tests {
         }
     }
 
+    /// Coverage (alpha, 0–255) of every pixel of the icon at `rel` as the
+    /// app draws it at its own size: sharpened, unfitted. A tint swaps
+    /// the colour of these pixels and keeps their alpha, so this is also
+    /// what an icon drawn in one colour shows.
+    fn coverage(rel: &str) -> (u32, Vec<u8>) {
+        let bytes = std::fs::read(icons_dir().join(rel)).unwrap();
+        let sharp = grid_svg(&bytes, None).unwrap();
+        let tree = resvg::usvg::Tree::from_data(&sharp, &resvg::usvg::Options::default()).unwrap();
+        let n = tree.size().width() as u32;
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(n, n).unwrap();
+        resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+        (n, pixmap.pixels().iter().map(|p| p.alpha()).collect())
+    }
+
+    /// Layer Walk draws the padlock in one colour: its keyhole has to be a
+    /// hole, not dark paint on the body, or the tint fills it in.
+    #[test]
+    fn tinted_padlocks_keep_their_keyhole() {
+        for (rel, keyhole, body) in [
+            ("layers/state_lock.svg", (8, 12), (4, 12)),
+            ("layers/state_unlock.svg", (8, 12), (4, 12)),
+            ("32/layers/state_lock.svg", (16, 21), (8, 24)),
+            ("32/layers/state_unlock.svg", (16, 21), (8, 24)),
+        ] {
+            let (n, a) = coverage(rel);
+            let at = |(x, y): (u32, u32)| a[(y * n + x) as usize];
+            assert!(at(keyhole) < 128, "{rel}: keyhole covered ({})", at(keyhole));
+            assert!(at(body) > 200, "{rel}: body not solid ({})", at(body));
+        }
+    }
+
+    /// The eyes are drawn in one colour in the Layers palette and the
+    /// command line: a clear ring between the white and the iris, and the
+    /// pupil, keep them apart.
+    #[test]
+    fn tinted_eyes_keep_the_iris_apart() {
+        for rel in ["ui/eye.svg", "ui/eye_all.svg"] {
+            let (n, a) = coverage(rel);
+            let at = |x: u32, y: u32| a[(y * n + x) as usize];
+            assert!(at(4, 8) < 128, "{rel}: no gap round the iris ({})", at(4, 8));
+            assert!(at(5, 8) > 200, "{rel}: iris not solid ({})", at(5, 8));
+            assert!(at(8, 8) < 128, "{rel}: pupil covered ({})", at(8, 8));
+            assert!(at(2, 8) > 128, "{rel}: white missing ({})", at(2, 8));
+        }
+    }
+
+    /// At 100 % the art is drawn as written: the sides of a solid body must
+    /// sit on whole pixels, or they come out as a half-lit column.
+    #[test]
+    fn solid_state_icons_have_crisp_sides() {
+        for (rel, row) in [("layers/state_on.svg", 5), ("layers/state_off.svg", 5)] {
+            let (n, a) = coverage(rel);
+            let line = &a[(row * n) as usize..((row + 1) * n) as usize];
+            let first = line.iter().copied().find(|&v| v > 25).unwrap();
+            let last = line.iter().rev().copied().find(|&v| v > 25).unwrap();
+            assert!(first > 230 && last > 230, "{rel}: soft side, {line:?}");
+        }
+    }
+
     fn contains(source: &[u8], needle: &[u8]) -> bool {
         source.windows(needle.len()).any(|window| window == needle)
     }
