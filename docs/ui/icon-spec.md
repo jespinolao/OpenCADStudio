@@ -138,6 +138,9 @@ write them as the 3-digit `#fff` and `#000`, which are not recoloured.
   0.6–0.75. Things that are white (the white of an eye, a measured area)
   are the gleam white `#fff` at 0.75–0.85 inside the shade contour. A
   curved body is centred so its sides land on whole pixels at the art size.
+  The eye is too small for a curve, which only comes out as grey pixels at
+  16 px: its outline is stepped on whole pixels in the geometry colour
+  (blue for "show all"), with the white inside it.
   Shade and gleam are fixed black and white, so the light falls the same
   way in every theme. Lines that stand for geometry (a measured circle, an
   angle's legs) stay 1 px strokes. An icon that is also drawn tinted in one
