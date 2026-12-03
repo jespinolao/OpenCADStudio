@@ -1796,6 +1796,17 @@ mod tests {
         }
     }
 
+    /// The eyes are drawn on whole pixels: every pixel is either empty or
+    /// at least the white's 85 %, with no grey edge from a curve.
+    #[test]
+    fn eyes_have_crisp_edges() {
+        for rel in ["ui/eye.svg", "ui/eye_all.svg"] {
+            let (_, a) = coverage(rel);
+            let soft: Vec<u8> = a.iter().copied().filter(|&v| v != 0 && v < 210).collect();
+            assert!(soft.is_empty(), "{rel}: {} soft pixels, {soft:?}", soft.len());
+        }
+    }
+
     fn contains(source: &[u8], needle: &[u8]) -> bool {
         source.windows(needle.len()).any(|window| window == needle)
     }
