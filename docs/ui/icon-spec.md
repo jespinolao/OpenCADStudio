@@ -133,12 +133,15 @@ write them as the 3-digit `#fff` and `#000`, which are not recoloured.
 - **Solid objects.** An object the tool is named after (a ruler, a bulb, a
   padlock, an eye) is drawn solid: its body filled in its role colour, a
   1 px shade contour (`#000`, `stroke-opacity` 0.55) on the body's inner
-  edge, and a gleam of one or two pixels at the top left. Metal parts and
-  neutral bodies (a padlock's shackle, a bulb's base, a measured area) are
-  the geometry colour with `fill-opacity` 0.75–0.82. Shade and gleam are
-  fixed black and white, so the light falls the same way in every theme.
-  Lines that stand for geometry (a measured circle, an angle's legs) stay
-  1 px strokes.
+  edge, and a gleam of one or two pixels at the top left. Metal parts (a
+  padlock's shackle, a bulb's base) are the geometry colour with
+  `fill-opacity` 0.6. Things that are white (the white of an eye, a measured
+  area) are the gleam white `#fff` at 0.6–0.75 inside the shade contour.
+  Shade and gleam are fixed black and white, so the light falls the same
+  way in every theme. Lines that stand for geometry (a measured circle, an
+  angle's legs) stay 1 px strokes. An icon that is also drawn tinted in one
+  colour (the eyes, through `themed`) keeps its parts apart by opacity and
+  holes, not by colour: the pupil is a hole (`fill-rule="evenodd"`).
 - **Measuring tools** carry a solid ruler along the bottom (rows 12–15 at
   16 px), so they never look like the dimension that draws the same thing.
 - **One projection.** 2D tools are drawn flat; 3D tools use one isometric
