@@ -132,8 +132,11 @@ write them as the 3-digit `#fff` and `#000`, which are not recoloured.
   the tool itself (move, pan) are drawn in the geometry colour.
 - **Solid objects.** An object the tool is named after (a ruler, a bulb, a
   padlock, an eye) is drawn solid: its body filled in its role colour, a
-  1 px shade contour (`#000`, `stroke-opacity` 0.55) on the body's inner
-  edge, and a small gleam at the top left. Metal parts (a padlock's
+  1 px shade contour (`#000`, `fill-opacity` 0.55) on the body's inner
+  edge, and a small gleam at the top left. The contour is a filled ring
+  (`fill-rule="evenodd"`) whose outer edge is the body's own path, not a
+  stroke: fitting moves strokes to pixel centres and fills to pixel edges,
+  so at 125 % and 150 % a stroked contour parts from the body it outlines. Metal parts (a padlock's
   shackle, a bulb's base) are the geometry colour with `fill-opacity`
   0.6–0.75. Things that are white (the white of an eye, a measured area)
   are the gleam white `#fff` at 0.75–0.85 inside the shade contour. A
