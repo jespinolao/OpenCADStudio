@@ -108,6 +108,8 @@ colours, written exactly like this (lower case, 6 digits):
 | Neutral face | `#ffffff` with `fill-opacity` 0.05–0.2 | text at that opacity over the panel | — | The sides of a solid |
 | Active face | `#4a9eff` with `fill-opacity` 0.15–0.4 | accent at that opacity over the panel | — | Planes, the face being extruded |
 | Grip gap | transparent (mask cut-out) | the panel behind it, `#3c4451` | the panel | Around every grip |
+| Shade | `#000` with an opacity 0.35–0.65 | black at that opacity | the same | Contour of a solid body, notches, keyholes, pupils, the dark side |
+| Gleam | `#fff` with an opacity 0.8 | white at that opacity | the same | One or two highlight pixels on a solid body |
 
 The Studio Dark column is what `SemanticColors::from_theme` gives for the
 Studio Dark theme (`studio_theme.rs`), the design theme the chrome colours in
@@ -121,13 +123,24 @@ colours are the same at 16 and 32 px.
 `recolor_semantic_svg` also maps a few older source colours (for example
 `#888888`, `#1565c0`, `#e1e1e1`); see `semantic_color` for the full list.
 Any colour that is not in that list is drawn as written in every theme, so a
-dark grey like `#444444` would disappear on a dark theme. Mask colours are
-the exception that must not follow the theme: write them as the 3-digit
-`#fff` and `#000`, which are not recoloured.
+dark grey like `#444444` would disappear on a dark theme. Mask colours and
+the Shade and Gleam rows are the exceptions that must not follow the theme:
+write them as the 3-digit `#fff` and `#000`, which are not recoloured.
 
 - **Arrows.** The direction of the action is blue (extrude). Arrows
   of a dimension are yellow like the rest of the annotation. Arrows that are
   the tool itself (move, pan) are drawn in the geometry colour.
+- **Solid objects.** An object the tool is named after (a ruler, a bulb, a
+  padlock, an eye) is drawn solid: its body filled in its role colour, a
+  1 px shade contour (`#000`, `stroke-opacity` 0.55) on the body's inner
+  edge, and a gleam of one or two pixels at the top left. Metal parts and
+  neutral bodies (a padlock's shackle, a bulb's base, a measured area) are
+  the geometry colour with `fill-opacity` 0.75–0.82. Shade and gleam are
+  fixed black and white, so the light falls the same way in every theme.
+  Lines that stand for geometry (a measured circle, an angle's legs) stay
+  1 px strokes.
+- **Measuring tools** carry a solid ruler along the bottom (rows 12–15 at
+  16 px), so they never look like the dimension that draws the same thing.
 - **One projection.** 2D tools are drawn flat; 3D tools use one isometric
   angle (2:1 pixel slope) at both sizes, planes included.
 - **Caps and joins:** butt caps and miter joins, set once on the root

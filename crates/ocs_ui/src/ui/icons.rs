@@ -1722,6 +1722,21 @@ mod tests {
         }
     }
 
+    /// A solid icon's contour and notches are `#000` and its gleam `#fff`,
+    /// outside any mask: they must stay black and white in every theme, or
+    /// the Light theme would turn the shade into a highlight.
+    #[test]
+    fn recolor_keeps_fixed_shade_and_gleam() {
+        let source = br##"<path d="M0 0H1V1H0Z" fill="#000" fill-opacity="0.5"/><path d="M1 0H2V1H1Z" fill="#fff" fill-opacity="0.8"/><path d="M0 1H2V2H0Z" fill="#f0c040"/>"##;
+        for theme in [Theme::Dark, Theme::Light] {
+            let themed = recolor_semantic_svg(source, &theme);
+            assert!(contains(&themed, b"fill=\"#000\" fill-opacity=\"0.5\""));
+            assert!(contains(&themed, b"fill=\"#fff\" fill-opacity=\"0.8\""));
+            let colors = SemanticColors::from_theme(&theme);
+            assert!(contains(&themed, &colors.warning));
+        }
+    }
+
     fn contains(source: &[u8], needle: &[u8]) -> bool {
         source.windows(needle.len()).any(|window| window == needle)
     }
