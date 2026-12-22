@@ -21,6 +21,7 @@ use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Proper
 use crate::display::wire_model::SnapHint;
 use crate::entities::transform;
 use crate::t;
+use crate::text::font_name::FontFiles;
 use glam::DVec3;
 
 /// Largest cell grid (rows × columns) the property editor may grow a
@@ -2216,6 +2217,7 @@ impl RenderConvertible for Table {
         };
         // Build a ResolvedTextStyle for the cell — needed by the shared MText
         // pipeline so inline `\W`, `\Q`, etc. compose with the style baseline.
+        let files = FontFiles::of(document);
         let resolved_style_for_handle =
             |handle: Option<document::Handle>, font_name: String| -> ResolvedTextStyle {
                 let style = handle.and_then(&lookup_style);
@@ -2226,6 +2228,7 @@ impl RenderConvertible for Table {
                     is_backward: style.map(|s| s.is_backward()).unwrap_or(false),
                     is_upside_down: style.map(|s| s.is_upside_down()).unwrap_or(false),
                     is_vertical: style.map(|s| s.is_vertical).unwrap_or(false),
+                    files: files.clone(),
                 }
             };
 
@@ -2517,6 +2520,7 @@ pub fn tessellate_table(
     let font_for_handle = |handle: Option<document::Handle>| -> Option<String> {
         handle.and_then(|h| style_fonts.get(&h).cloned())
     };
+    let files = FontFiles::of(document);
     let resolved_style_for_handle =
         |handle: Option<document::Handle>, font_name: String| -> ResolvedTextStyle {
             let style = handle.and_then(lookup_style);
@@ -2527,6 +2531,7 @@ pub fn tessellate_table(
                 is_backward: style.map(|s| s.is_backward()).unwrap_or(false),
                 is_upside_down: style.map(|s| s.is_upside_down()).unwrap_or(false),
                 is_vertical: style.map(|s| s.is_vertical).unwrap_or(false),
+                files: files.clone(),
             }
         };
 
@@ -8633,6 +8638,7 @@ fn cell_text_extents(
     let header_suppressed = resolved_header_suppressed(table, table_style);
     let (h_margin, v_margin) = resolved_table_margins(table, table_style);
     let fonts = table_style_fonts(document);
+    let files = FontFiles::of(document);
     let merged = has_merged_cells(table);
     let mut extents = Vec::new();
     for (ri, row) in table.rows.iter().enumerate() {
@@ -8688,6 +8694,7 @@ fn cell_text_extents(
                 is_backward: false,
                 is_upside_down: false,
                 is_vertical: false,
+                files: files.clone(),
             };
             let margin = |property: P, fallback: f64| {
                 style_for_property(table, row, ci, cell, property)
