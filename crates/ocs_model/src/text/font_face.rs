@@ -115,6 +115,7 @@ fn shx_missing_glyph(path: &str, ch: char) -> Option<Arc<Glyph>> {
             strokes: stand_in.strokes.clone(),
             advance: mark.advance,
             fill_tris: stand_in.fill_tris.clone(),
+            extent: mark.extent.clone(),
         }),
         None if is_blank(ch) => return None,
         None => mark,
@@ -202,16 +203,10 @@ impl Fitted {
             };
             let leans_then = self.leans && !leans_first;
             let fitted = if leans_then { ttf_glyph::leaning(&fitted) } else { fitted };
-            Arc::new(Glyph { advance: fitted.advance - self.letter_spacing(), ..fitted })
+            Arc::new(fitted)
         });
         glyphs().insert(ch, glyph.clone());
         glyph
-    }
-
-    /// The part of an advance that tracking scales: in place of an SHX font, that
-    /// of the strokes drawn.
-    fn letter_spacing(&self) -> f32 {
-        if self.font.is_typeface { 0.0 } else { self.drawn.letter_spacing() }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -421,6 +416,22 @@ impl Face {
         }
     }
 
+    /// Whether `ch` comes from the style's big font.
+    pub fn takes_from_big_font(&self, ch: char) -> bool {
+        matches!(self, Face::WithBig { primary, big } if big_font_glyph(primary, big, ch).is_some())
+    }
+
+    /// Whether neither this font nor the big font paired with it has `ch`.
+    pub fn lacks(&self, ch: char) -> bool {
+        match self {
+            Face::Lff(f) => f.lacks(ch),
+            Face::WithBig { primary, big } => {
+                big_font_glyph(primary, big, ch).is_none() && primary.lacks(ch)
+            }
+            _ => self.own_glyph(ch).is_none(),
+        }
+    }
+
     /// The TrueType face [`glyph`](Self::glyph) takes `ch`'s outline from, or
     /// `None` when that glyph is a stroke (LFF / SHX / big-font) glyph. Follows
     /// the exact dispatch of `glyph` so an exporter that embeds the face draws
@@ -462,9 +473,9 @@ impl Face {
         match self {
             Face::Lff(f) => f.letter_spacing,
             Face::Ttf { .. } => 0.0,
-            // SHX advances already include the trailing gap by design.
-            Face::Shx { .. } => 0.0,
-            Face::Fitted(face) => face.letter_spacing(),
+            // SHX advances already include the trailing gap by design, and the
+            // room of a letter does too.
+            Face::Shx { .. } | Face::Fitted(_) => 0.0,
             Face::WithBig { primary, .. } => primary.letter_spacing(),
         }
     }
@@ -485,6 +496,39 @@ impl Face {
                 }
             }
             _ => self.letter_spacing(),
+        }
+    }
+
+    /// How far the pen goes for `ch`, whose glyph advances by `advance`
+    /// (`None` when nothing draws it), at a tracking factor (`\T`). Tracking
+    /// scales the whole advance of a stroke font, a space's too; in a TrueType
+    /// font it adds its share of the average letter width (measured).
+    pub fn step(&self, ch: char, advance: Option<f32>, tracking: f32) -> f32 {
+        let plain = match advance {
+            _ if ch == ' ' => self.word_spacing(),
+            Some(advance) => advance + self.spacing_after(ch),
+            None => ttf_glyph::MISSING_ADVANCE + self.letter_spacing(),
+        };
+        if tracking == 1.0 {
+            return plain;
+        }
+        match self.average_width() {
+            Some(average) => plain + (tracking - 1.0) * average,
+            None => plain * tracking,
+        }
+    }
+
+    /// Average letter width of a TrueType face (9-unit).
+    pub fn average_width(&self) -> Option<f32> {
+        match self {
+            Face::Ttf { family, .. } => {
+                Some(ttf_glyph::line_metrics(family).map_or(0.0, |metrics| metrics.average))
+            }
+            Face::Fitted(face) if face.font.is_typeface => {
+                Some(face.drawn.average_width().unwrap_or(0.0) * face.usual.unwrap_or(1.0))
+            }
+            Face::WithBig { primary, .. } => primary.average_width(),
+            Face::Lff(_) | Face::Shx { .. } | Face::Fitted(_) => None,
         }
     }
 
@@ -518,7 +562,8 @@ impl Face {
             Face::Shx { .. } => true,
             Face::Fitted(face) => !face.font.is_typeface,
             Face::WithBig { primary, .. } => primary.is_shx(),
-            Face::Lff(_) | Face::Ttf { .. } => false,
+            Face::Lff(f) => f.is_shx(),
+            Face::Ttf { .. } => false,
         }
     }
 

@@ -115,6 +115,10 @@ pub struct Glyph {
     /// Advance width in glyph units (rightmost X of all strokes).
     pub advance: f32,
     pub fill_tris: Vec<[f32; 2]>,
+    /// The points an SHX glyph (see [`mark_arc`](crate::text::shx)) or a
+    /// TrueType one (the corners of its points' box) is measured by; empty
+    /// where the strokes serve.
+    pub extent: Vec<[f32; 2]>,
 }
 
 impl Glyph {
@@ -123,6 +127,7 @@ impl Glyph {
         Glyph {
             strokes: self.strokes.iter().map(|s| s.iter().map(&place).collect()).collect(),
             fill_tris: self.fill_tris.iter().map(&place).collect(),
+            extent: self.extent.iter().map(&place).collect(),
             advance: self.advance,
         }
     }
@@ -159,6 +164,16 @@ impl Font {
         self.glyph(c)
             .or_else(|| self.lent.get(&c))
             .or_else(|| get_font("unicode").glyph(c))
+    }
+    /// Whether its letters are in the room of an SHX font's.
+    pub fn is_shx(&self) -> bool {
+        self.shx.is_some()
+    }
+    /// Whether text in it has to borrow `c`: the SHX font of its name lacks it,
+    /// or else no strokes draw it.
+    pub fn lacks(&self, c: char) -> bool {
+        let known = self.shx.and_then(|shx| shx.has(c));
+        known.map_or_else(|| self.drawn(c).is_none(), |has| !has)
     }
     /// This font with each character in the room it takes in `shx`.
     fn in_the_room_of(&self, shx: KnownFont) -> Font {
@@ -370,7 +385,7 @@ fn decoration_code(text: &str) -> Option<(Deco, Op)> {
 // ── Text tessellation ───────────────────────────────────────────────────────
 
 /// Tessellate a text run into world-space 2-D strokes. Same semantics as the
-/// former CXF engine; the `tracking` multiplier scales `letter_spacing`.
+/// former CXF engine; `tracking` spreads its letters (see `Face::step`).
 pub fn tessellate_text_ex(
     origin: [f32; 2],
     height: f32,
@@ -519,17 +534,15 @@ pub fn tessellate_text_run(
             *cursor_x += run.advance;
         } else {
             for ch in seg.chars() {
-                match face.glyph(ch) {
+                let glyph = face.glyph(ch);
+                match &glyph {
                     Some(glyph) => {
                         emit_glyph(out, &glyph.strokes, *cursor_x);
                         emit_fill(fill_tris, &glyph.fill_tris, *cursor_x);
-                        *cursor_x += glyph.advance + face.spacing_after(ch) * tracking;
                     }
-                    None => {
-                        warn_missing_glyph(font_name, ch);
-                        *cursor_x += 6.0 + face.letter_spacing() * tracking;
-                    }
+                    None => warn_missing_glyph(font_name, ch),
                 }
+                *cursor_x += face.step(ch, glyph.map(|glyph| glyph.advance), tracking);
             }
         }
         seg.clear();
@@ -548,21 +561,19 @@ pub fn tessellate_text_run(
                 if shaping_family.is_some() {
                     seg.push(c);
                 } else {
-                    match face.glyph(c) {
+                    let glyph = face.glyph(c);
+                    match &glyph {
                         Some(glyph) => {
                             emit_glyph(&mut out, &glyph.strokes, cursor_x);
                             emit_fill(&mut fill_tris, &glyph.fill_tris, cursor_x);
-                            cursor_x += glyph.advance + face.spacing_after(c) * tracking;
                         }
-                        None => {
-                            warn_missing_glyph(font_name, c);
-                            cursor_x += 6.0 + face.letter_spacing() * tracking;
-                        }
+                        None => warn_missing_glyph(font_name, c),
                     }
+                    cursor_x += face.step(c, glyph.map(|glyph| glyph.advance), tracking);
                 }
             }
             Tok::Space if shaping_family.is_some() => seg.push(' '),
-            Tok::Space => cursor_x += face.word_spacing(),
+            Tok::Space => cursor_x += face.step(' ', None, tracking),
             Tok::Deco(deco, op) => {
                 let slot = &mut open[deco as usize];
                 match op {
@@ -749,6 +760,7 @@ fn parse_lff(src: &str) -> Font {
                 strokes: g.strokes,
                 advance,
                 fill_tris: Vec::new(),
+                extent: Vec::new(),
             },
         );
     }
@@ -760,6 +772,7 @@ fn parse_lff(src: &str) -> Font {
                 strokes: g.strokes,
                 advance,
                 fill_tris: Vec::new(),
+                extent: Vec::new(),
             },
         );
     }
