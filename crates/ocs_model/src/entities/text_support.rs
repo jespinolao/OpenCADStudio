@@ -18,6 +18,10 @@ pub fn styled_font(font_name: &str, bold: bool, italic: bool) -> Option<String> 
         Face::Ttf { family, .. } => {
             crate::text::sysfont::styled_family(&family, bold, italic)
         }
+        // A typeface that is not here has a room for its bold letters too.
+        face @ Face::Fitted(_) if face.is_typeface() => {
+            Some(crate::text::sysfont::with_style(font_name, bold, italic))
+        }
         _ => None,
     }
 }
@@ -137,7 +141,7 @@ pub fn text_local_bounds(
 
     let shaping_family = face.ttf_family().or_else(|| {
         crate::text::web_font::requires_shaping(text)
-            .then(|| crate::text::web_font::primary_script().family())
+            .then(|| face.shaping_family())
     });
     if let Some(family) = shaping_family {
         if let Some(run) = crate::text::ttf_glyph::shape_run(family, text) {
@@ -225,7 +229,7 @@ pub fn text_char_cells(
     let wf = width_factor.abs().clamp(0.01, 100.0);
     let shaping_family = face.ttf_family().or_else(|| {
         crate::text::web_font::requires_shaping(text)
-            .then(|| crate::text::web_font::primary_script().family())
+            .then(|| face.shaping_family())
     });
     if let Some(run) =
         shaping_family.and_then(|family| crate::text::ttf_glyph::shape_run(family, text))
@@ -1062,12 +1066,6 @@ pub fn word_runs<'t>(text: &'t str, face: &Face) -> Vec<(&'t str, bool)> {
     runs
 }
 
-/// The shaper's face for a word run.
-fn run_family(face: &Face) -> &str {
-    face.ttf_family()
-        .unwrap_or_else(|| crate::text::web_font::primary_script().family())
-}
-
 /// Advance of a stroke-font run (glyph units × `scale`).
 fn stroke_run_width(face: &Face, text: &str, tracking: f32, scale: f32) -> f32 {
     // The direction mark takes no room.
@@ -1083,7 +1081,7 @@ fn stroke_run_width(face: &Face, text: &str, tracking: f32, scale: f32) -> f32 {
 /// Width of one word run, as it is drawn.
 pub fn run_width(face: &Face, text: &str, shaped: bool, tracking: f32, scale: f32) -> f32 {
     if shaped {
-        if let Some(run) = crate::text::ttf_glyph::shape_run(run_family(face), text) {
+        if let Some(run) = crate::text::ttf_glyph::shape_run(face.shaping_family(), text) {
             return run.advance * scale;
         }
     }
@@ -1129,7 +1127,7 @@ pub fn word_cells(
     let mut x = 0.0_f32;
     for (run, shaped) in runs {
         let shaped_run = shaped
-            .then(|| crate::text::ttf_glyph::shape_run(run_family(&face), run))
+            .then(|| crate::text::ttf_glyph::shape_run(face.shaping_family(), run))
             .flatten();
         match shaped_run {
             Some(shaped_run) => {
@@ -1167,6 +1165,9 @@ fn trailing_letter_gap(atom: &LayoutAtom, entity_h: f32, base_wf: f32, base_font
     };
     let font_name = resolve_font(&atom.state, base_font);
     let face = Face::resolve(&font_name);
+    if face.is_shx() {
+        return 0.0;
+    }
     let Some((text, false)) = word_runs(text, &face).last().copied() else {
         return 0.0;
     };
@@ -1177,11 +1178,7 @@ fn trailing_letter_gap(atom: &LayoutAtom, entity_h: f32, base_wf: f32, base_font
 
 /// Whether `atom` draws with an SHX stroke font file.
 fn draws_with_shx(atom: &LayoutAtom, base_font: &str) -> bool {
-    match Face::resolve(&resolve_font(&atom.state, base_font)) {
-        Face::Shx { .. } => true,
-        Face::WithBig { primary, .. } => matches!(*primary, Face::Shx { .. }),
-        _ => false,
-    }
+    Face::resolve(&resolve_font(&atom.state, base_font)).is_shx()
 }
 
 /// The side bearings a TrueType line drops at its ends: the first glyph's
@@ -1205,12 +1202,7 @@ fn side_bearing(
     };
     let font_name = resolve_font(&atom.state, base_font);
     let face = Face::resolve(&font_name);
-    let shx = match &face {
-        Face::Shx { .. } => true,
-        Face::WithBig { primary, .. } => matches!(**primary, Face::Shx { .. }),
-        _ => false,
-    };
-    if face.ttf_family().is_none() && !(shx_too && shx) {
+    if !face.is_typeface() && !(shx_too && face.is_shx()) {
         return 0.0;
     }
     let mut chars = text.chars().filter(|c| *c != LRM);
