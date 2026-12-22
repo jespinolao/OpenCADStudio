@@ -39,6 +39,8 @@ fn a_multileader_on_the_sheet_explodes_where_the_sheet_draws_it() {
     let place = |document: &mut document::Document, x: f64| {
         if let Some(EntityType::MultiLeader(leader)) = document.get_entity_mut(note) {
             leader.context.text_location.x = x;
+            // With a plane of its own its text stays where it is stored.
+            leader.context.base_point = Vector3::new(10.0, 5.0, 0.0);
         }
     };
     // Its text at x = 10 at 1:1, its own representation; at x = 500 at 1:50.

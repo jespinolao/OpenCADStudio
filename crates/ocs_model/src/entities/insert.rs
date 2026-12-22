@@ -172,6 +172,7 @@ pub fn scale_attribute_for_insert(
     attribute.height *= block_scale;
     if let Some(mtext) = attribute.embedded_mtext.as_mut() {
         mtext.rectangle_width *= block_scale;
+        crate::entities::mtext_columns::scale_columns(&mut mtext.column_data, block_scale);
         mtext.height *= block_scale;
         mtext.insertion_point = scale_about(mtext.insertion_point);
     }
@@ -845,9 +846,123 @@ mod tests {
 
 }
 
+/// What the block of `insert` holds, seen from its base point; `None` when it is
+/// not one to take apart. A multileader without a plane is left without one.
+pub fn members(insert: &Insert, document: &document::Document) -> Option<Vec<EntityType>> {
+    let mut members = insert.block_entities_from_document(document)?;
+    for member in &mut members {
+        if let EntityType::MultiLeader(leader) = member {
+            let stored = document.get_entity(leader.common.handle);
+            if let Some(EntityType::MultiLeader(stored)) = stored {
+                if stored.context.base_point == Vector3::ZERO {
+                    leader.context.base_point = Vector3::ZERO;
+                }
+            }
+        }
+    }
+    Some(members)
+}
+
+/// The pieces of the block `insert` places, `entities` being what it holds.
+/// The codec sizes the letters and the box of a text; its columns go with them.
+pub fn explode(insert: &Insert, entities: &[EntityType]) -> Vec<EntityType> {
+    let mut pieces = insert.explode(entities);
+    let texts = entities.iter().filter_map(|entity| match entity {
+        EntityType::MText(text) => Some((text.height, &text.column_data)),
+        _ => None,
+    });
+    let mut texts = texts.cycle();
+    let leaders = entities.iter().filter_map(|entity| match entity {
+        EntityType::MultiLeader(leader) => {
+            Some(crate::entities::multileader::Stood::of(leader))
+        }
+        _ => None,
+    });
+    let mut leaders = leaders.cycle();
+    let placement = insert.get_transform();
+    for piece in &mut pieces {
+        match piece {
+            EntityType::MText(text) => {
+                if let Some((height, columns)) = texts.next() {
+                    crate::entities::mtext::carry_columns(text, height, columns);
+                }
+            }
+            EntityType::MultiLeader(leader) => {
+                if let Some(stood) = leaders.next() {
+                    stood.set_right_after(leader, &placement);
+                }
+            }
+            _ => {}
+        }
+    }
+    pieces
+}
+
+/// Apply a transform of the codec's to an entity, the columns of a text along.
+pub fn transform_member(entity: &mut EntityType, transform: &Transform) {
+    match entity {
+        EntityType::MText(text) => {
+            let (height, columns) = (text.height, text.column_data.clone());
+            document::Entity::apply_transform(&mut **text, transform);
+            crate::entities::mtext::carry_columns(text, height, &columns);
+        }
+        EntityType::MultiLeader(leader) => {
+            let stood = crate::entities::multileader::Stood::of(leader);
+            document::Entity::apply_transform(&mut **leader, transform);
+            stood.set_right_after(leader, transform);
+        }
+        _ => entity.as_entity_mut().apply_transform(transform),
+    }
+}
+
+/// Move an entity by a step of the codec's, a multileader without a plane left
+/// without one.
+pub fn translate_member(entity: &mut EntityType, step: document::types::Vector3) {
+    match entity {
+        EntityType::MultiLeader(_) => {
+            transform_member(entity, &Transform::from_translation(step));
+        }
+        _ => entity.translate(step),
+    }
+}
+
 #[cfg(test)]
 mod attribute_width_tests {
     use super::*;
+
+    #[test]
+    fn a_text_out_of_a_scaled_block_has_columns_of_its_size() {
+        let mut text = document::entities::MText::with_value("A", Vector3::ZERO);
+        text.height = 1.0;
+        text.column_data.column_type = 2;
+        text.column_data.column_count = 2;
+        text.column_data.width = 10.0;
+        text.column_data.gutter = 2.0;
+        text.column_data.heights = vec![4.0, 0.0];
+        let mut plain = text.clone();
+        plain.height = 5.0;
+        plain.column_data.width = 7.0;
+        let block = [text, plain].map(|text| EntityType::MText(Box::new(text)));
+        let mut insert = Insert::new("NOTES", Vector3::ZERO);
+        insert.set_x_scale(3.0);
+        insert.set_y_scale(3.0);
+        insert.set_z_scale(3.0);
+        insert.column_count = 2;
+        let of = |entity: &EntityType| match entity {
+            EntityType::MText(text) => {
+                let c = &text.column_data;
+                (text.height, c.width, c.gutter, c.heights[0])
+            }
+            _ => unreachable!("the block holds texts"),
+        };
+        let pieces: Vec<_> = explode(&insert, &block).iter().map(of).collect();
+        let once = [(3.0, 30.0, 6.0, 12.0), (15.0, 21.0, 6.0, 12.0)];
+        assert_eq!(pieces, [once, once].concat());
+
+        let mut member = block[0].clone();
+        transform_member(&mut member, &Transform::from_scale(0.5));
+        assert_eq!(of(&member), (0.5, 5.0, 1.0, 2.0));
+    }
 
     #[test]
     fn annotative_attribute_scales_its_wrap_width_with_its_height() {
