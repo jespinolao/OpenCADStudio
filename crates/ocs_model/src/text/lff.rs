@@ -74,8 +74,8 @@ const FONTS_SRC: &[(&str, &str)] = &[
 const ALIASES: &[(&str, &str)] = &[
     // AutoCAD/DXF SHX font names → the nearest LFF stem. Names that already
     // match a stem (romans, italicc, scripts, iso, symap, …) resolve directly
-    // and need no entry. Unknown names fall back to `standard` (as LibreCAD's
-    // `requestFont` does).
+    // and need no entry. Text in a font of any other name is drawn in
+    // `simplex` (see [`Face::resolve`](super::font_face::Face::resolve)).
     ("TXT", "standard"),
     ("MONOTXT", "standard"),
     ("ISOCP", "iso"),
@@ -708,17 +708,14 @@ pub fn tessellate_text_run(
     let mut out: Vec<Vec<[f32; 2]>> = Vec::new();
     let mut fill_tris: Vec<[f32; 2]> = Vec::new();
     let mut cursor_x: f32 = 0.0;
-    let mut underline: Option<f32> = None;
-    let mut overline: Option<f32> = None;
-    let mut strikethrough: Option<f32> = None;
-    const UNDER_Y: f32 = -1.5;
-    const OVER_Y: f32 = 10.5;
-    const STRIKE_Y: f32 = 4.5;
+    // Open decoration runs: pen x where each turned on.
+    let mut open: [Option<f32>; 3] = [None; 3];
 
-    let ttf_family = face.ttf_family();
-    let shaping_family = ttf_family.or_else(|| {
-        crate::text::web_font::requires_shaping(text)
-            .then(|| crate::text::web_font::primary_script().family())
+    // Only a script that joins or reorders its letters goes through the
+    // shaper: any other text is set letter by letter, in a TrueType font too.
+    let shaping_family = crate::text::web_font::requires_shaping(text).then(|| {
+        face.ttf_family()
+            .unwrap_or_else(|| crate::text::web_font::primary_script().family())
     });
 
     // Render a stroke directly (LFF glyph) or per shaped contour (TTF), applying
@@ -759,6 +756,11 @@ pub fn tessellate_text_run(
             }
         }
     }
+
+    let line_along = |deco: Deco, from: f32, to: f32| {
+        let y = face.decoration_rows()[deco as usize];
+        vec![xform(from, y, 0.0), xform(to, y, 0.0)]
+    };
 
     let toks = tokenize_run(text);
 
@@ -815,7 +817,7 @@ pub fn tessellate_text_run(
     };
 
     let mut seg = String::new();
-    for tok in &toks {
+    for tok in toks {
         // TTF shaping batches consecutive glyphs; any break (decoration
         // toggle, end of run) flushes the buffer first so pen
         // positions stay correct for decorations.
@@ -825,16 +827,16 @@ pub fn tessellate_text_run(
         match tok {
             Tok::Glyph(c) => {
                 if shaping_family.is_some() {
-                    seg.push(*c);
+                    seg.push(c);
                 } else {
-                    match face.glyph(*c) {
+                    match face.glyph(c) {
                         Some(glyph) => {
                             emit_glyph(&mut out, &glyph.strokes, cursor_x);
                             emit_fill(&mut fill_tris, &glyph.fill_tris, cursor_x);
-                            cursor_x += glyph.advance + face.spacing_after(*c) * tracking;
+                            cursor_x += glyph.advance + face.spacing_after(c) * tracking;
                         }
                         None => {
-                            warn_missing_glyph(font_name, *c);
+                            warn_missing_glyph(font_name, c);
                             cursor_x += 6.0 + face.letter_spacing() * tracking;
                         }
                     }
@@ -843,11 +845,7 @@ pub fn tessellate_text_run(
             Tok::Space if shaping_family.is_some() => seg.push(' '),
             Tok::Space => cursor_x += face.word_spacing(),
             Tok::Deco(deco, op) => {
-                let (slot, y) = match deco {
-                    Deco::Under => (&mut underline, UNDER_Y),
-                    Deco::Over => (&mut overline, OVER_Y),
-                    Deco::Strike => (&mut strikethrough, STRIKE_Y),
-                };
+                let slot = &mut open[deco as usize];
                 match op {
                     Op::On => {
                         if slot.is_none() {
@@ -856,13 +854,13 @@ pub fn tessellate_text_run(
                     }
                     Op::Off => {
                         if let Some(s) = slot.take() {
-                            out.push(vec![xform(s, y, 0.0), xform(cursor_x, y, 0.0)]);
+                            out.push(line_along(deco, s, cursor_x));
                         }
                     }
                     Op::Toggle => {
                         *slot = match slot.take() {
                             Some(s) => {
-                                out.push(vec![xform(s, y, 0.0), xform(cursor_x, y, 0.0)]);
+                                out.push(line_along(deco, s, cursor_x));
                                 None
                             }
                             None => Some(cursor_x),
@@ -876,23 +874,10 @@ pub fn tessellate_text_run(
         flush_ttf(&mut seg, &mut cursor_x, &mut out, &mut fill_tris);
     }
 
-    if let Some(start) = underline {
-        out.push(vec![
-            xform(start, UNDER_Y, 0.0),
-            xform(cursor_x, UNDER_Y, 0.0),
-        ]);
-    }
-    if let Some(start) = overline {
-        out.push(vec![
-            xform(start, OVER_Y, 0.0),
-            xform(cursor_x, OVER_Y, 0.0),
-        ]);
-    }
-    if let Some(start) = strikethrough {
-        out.push(vec![
-            xform(start, STRIKE_Y, 0.0),
-            xform(cursor_x, STRIKE_Y, 0.0),
-        ]);
+    for deco in [Deco::Under, Deco::Over, Deco::Strike] {
+        if let Some(start) = open[deco as usize] {
+            out.push(line_along(deco, start, cursor_x));
+        }
     }
 
     (out, fill_tris)
@@ -1138,7 +1123,7 @@ mod tests {
     /// shaping path cannot silently change stroke-font rendering.
     #[rstest]
     #[case("ABC 123", 8, 80, 3189.9030)]
-    #[case("A\\LB\\lC", 6, 43, 842.2172)]
+    #[case("A\\LB\\lC", 6, 43, 841.5505)]
     #[case("10%%d Ö", 6, 60, 1627.2223)]
     #[case("Hello, World!", 15, 113, 6029.0805)]
     fn lff_tessellation_golden(
